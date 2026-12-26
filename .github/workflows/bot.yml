@@ -1,0 +1,40 @@
+name: Trading-Bot
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+  push:
+    paths: [".github/workflows/bot.yml"]
+permissions:
+  contents: write
+concurrency: trading-bot
+jobs:
+  handeln:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v5
+      - name: Depot laden
+        run: |
+          code=0
+          git ls-remote --exit-code --heads origin daten >/dev/null || code=$?
+          if [ $code -eq 0 ]; then
+            git fetch -q origin daten
+            git show FETCH_HEAD:depot.db > depot.db
+          elif [ $code -ne 2 ]; then
+            exit 1
+          fi
+      - name: Bot ausführen (nur virtuelles Geld)
+        env:
+          NTFY_KANAL: ${{ secrets.NTFY_KANAL }}
+        run: python3 -m app.live
+      - name: Daten für die App
+        run: python3 -m app.export
+      - name: Depot speichern
+        env:
+          ZIEL: https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}
+        run: |
+          mkdir stand && cp depot.db data.json stand/ && cd stand
+          git init -q -b daten && git add -f depot.db data.json
+          git -c user.name=bot -c user.email=bot@users.noreply.github.com commit -qm stand
+          git push -qf "$ZIEL" daten
