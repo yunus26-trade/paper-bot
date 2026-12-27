@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="de">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Trading">
+<title>Trading</title>
+<style>
+:root{color-scheme:light dark;--bg:#fbfbfa;--t:#16202b;--m:#66707c;--s:#dfe3e8;--g:#0c7a45;--r:#c2362b}
+@media (prefers-color-scheme:dark){:root{--bg:#10161d;--t:#eef1f4;--m:#96a0ac;--s:#27313c;--g:#3fce85;--r:#ff7266}}
+body{margin:0 auto;max-width:480px;background:var(--bg);color:var(--t);font:16px/1.55 system-ui;font-variant-numeric:tabular-nums;
+padding:calc(20px + env(safe-area-inset-top)) 20px calc(32px + env(safe-area-inset-bottom))}
+h1,h2{font-size:1rem;margin:0 0 8px}
+section{border-top:1px solid var(--s);padding:18px 0}
+.z{font-size:2.6rem;font-weight:700;line-height:1.15;letter-spacing:-.02em}
+.g{color:var(--g)}.r{color:var(--r)}.m{color:var(--m);font-size:.85rem}
+svg{width:100%;height:130px;display:block;margin-top:12px}
+.zeile{display:flex;justify-content:space-between;gap:12px}
+</style>
+<h1>Paper-Trading <span class="m">nur virtuelles Geld</span></h1>
+<div id="inhalt"><section>Lädt …</section></div>
+<script>
+const DATEN = "https://raw.githubusercontent.com/yunus26-trade/paper-bot/daten/data.json";
+const eur = x => x.toLocaleString("de-DE", {style: "currency", currency: "EUR"});
+const zeit = s => new Date(s.includes("T") ? s : s.replace(" ", "T") + "Z")
+  .toLocaleString("de-DE", {day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit"});
+const zeile = (links, rechts) => `<div class="zeile"><span>${links}</span><span>${rechts}</span></div>`;
+
+function diagramm(werte) {
+  if (werte.length < 2) return '<p class="m">Das Diagramm füllt sich mit jedem Lauf.</p>';
+  const min = Math.min(...werte), max = Math.max(...werte), spanne = max - min || 1;
+  const punkte = werte.map((w, i) => `${i / (werte.length - 1) * 300},${95 - (w - min) / spanne * 90}`).join(" ");
+  const farbe = werte[werte.length - 1] >= werte[0] ? "var(--g)" : "var(--r)";
+  return `<svg viewBox="0 0 300 100" preserveAspectRatio="none"><polyline points="${punkte}" fill="none"
+    style="stroke:${farbe}" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>
+    <div class="zeile m"><span>Tief ${eur(min)}</span><span>Hoch ${eur(max)}</span></div>`;
+}
+
+async function lade() {
+  try {
+    const antwort = await fetch(DATEN + "?t=" + Date.now(), {cache: "no-store"});
+    if (!antwort.ok) throw new Error();
+    const d = await antwort.json();
+    const plus = d.wert - d.start;
+    const positionen = Object.entries(d.positionen)
+      .map(([s, menge]) => zeile(`${menge.toFixed(4)} ${s}`, eur(menge * d.kurse[s][d.kurse[s].length - 1]))).join("")
+      || '<div class="m">Gerade keine offenen Positionen.</div>';
+    const kurse = Object.entries(d.kurse).map(([s, werte]) =>
+      `<section>${zeile(`<h2>${s}-Kurs</h2>`, eur(werte[werte.length - 1]))}
+       <div class="m">letzte ${werte.length} Stunden</div>${diagramm(werte)}</section>`).join("");
+    const trades = d.trades.map(([z, text]) => zeile(text, `<span class="m">${zeit(z)}</span>`)).join("")
+      || '<div class="m">Noch keine Trades.</div>';
+    const quote = d.verkaeufe ? Math.round(100 * d.gewinner / d.verkaeufe) + " %" : "noch offen";
+    inhalt.innerHTML = `
+      <section><div class="m">Dein Krypto-Konto</div><div class="z">${eur(d.wert)}</div>
+        <div class="${plus >= 0 ? "g" : "r"}">${plus >= 0 ? "Plus" : "Verlust"} ${eur(plus)}
+        (${(plus / d.start * 100).toFixed(2).replace(".", ",")} %)</div>
+        <div class="m">Stand ${zeit(d.stand)}</div>
+        ${d.stopp ? `<div class="r">Handelsstopp: ${d.stopp}</div>` : ""}
+        ${diagramm(d.verlauf.map(v => v[1]))}</section>
+      <section><h2>Portfolio</h2>${zeile("Cash", eur(d.cash))}${positionen}
+        ${zeile("Erfolgsquote", quote)}</section>
+      ${kurse}
+      <section><h2>Letzte Trades</h2>${trades}</section>
+      <section class="m">Aktien und Edelmetalle (je 33.000 €) handeln noch nicht.</section>`;
+  } catch {
+    inhalt.innerHTML = '<section>Noch keine Daten. Prüfe in GitHub unter „Actions“, ob der Bot gelaufen ist.</section>';
+  }
+}
+lade();
+setInterval(lade, 300000);
+document.addEventListener("visibilitychange", () => document.hidden || lade());
+</script>
+</html>
